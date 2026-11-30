@@ -228,7 +228,7 @@ Supported command names:
 
 | Group | Commands |
 |---|---|
-| Basic | `Power`, `Power_Level`, `Temperature_Setpoint`, `Boiler_Setpoint`, `Fan_State`, `DuctedFan1`, `DuctedFan2`, `Eco_Mode`, `Silent_Mode`, `Active_Mode`, `Control_Mode`, `Chronostat`, `Chronostat_T1`…`T3`, `Profile`, `Sleep`, `Summer_Mode`, `Pellet_Sensor`, `Adaptive_Mode`, `AntiFreeze`, `Sound_Effects`, `Celsius_Fahrenheit`, `Feeding_Screw`, `Reset_Alarm`, `Reset_Active`, `WifiSonde_Temperature1`…`3` |
+| Basic | `Power`, `Power_Level`, `Temperature_Setpoint`, `Boiler_Setpoint`, `Fan_State`, `DuctedFan1`, `DuctedFan2`, `Eco_Mode`, `Silent_Mode`, `Active_Mode`, `Control_Mode`, `Chronostat`, `Chronostat_T1`…`T3`, `Profile`, `Sleep`, `Summer_Mode`, `Pellet_Sensor`, `Adaptive_Mode`, `AntiFreeze`, `Sound_Effects`, `Celsius_Fahrenheit`, `Feeding_Screw`, `Reset_Alarm`, `Reset_Active`, `WifiSonde_Temperature1`…`3`, `Room_Input` |
 | Diagnostics | `Diagnostics`, `RPM_Fam_Fume`, `RPM_WormWheel`, `Active`, `Ignitor`, `FrontFan`, `Pump_PWM`, `3wayvalve`, `Diagnostics_DuctedFan1`, `Diagnostics_DuctedFan2` |
 | Date/time | `Set_DateTime` (`NOW` or `ddMMyyyyHHmm`) |
 | Daemon | `Refresh`, `GetInfo`, `GetExtraParameters` |
@@ -243,7 +243,9 @@ Assistant sensor) to the stove instead of the physical MCZ WiFi probe (`C|Recupe
 rounded to half degrees, accepted range `0`–`100 °C`).
 
 * **Room input guard:** Enable the WiFi probe as the room temperature source on the stove first
-  (via the MCZ app or once via database cell `356 = FF`), so `Room_Input` reports `255`. If
+  (in the MCZ app, via the Home Assistant `Room input` config select, or `{"Command":"Room_Input","Value":255}`),
+  so `Room_Input` reports `255`. Because `Room_Input` writes to the stove's permanent memory
+  (`C|WriteBancaDati|356|1|ff`), only change it manually—never from a periodic automation. If
   `Room_Input` is known and not `255`, the gateway skips `WifiSonde_Temperature*` with a warning
   to avoid overwriting the stove's own internal probe reading.
 * **Keep updates periodic:** The stove replies with the expected interval in minutes (usually `15`,
@@ -300,8 +302,8 @@ With `maestro.home-assistant.enabled=true` the gateway publishes retained discov
 
 * every information field as a `sensor` (or `binary_sensor` for on/off fields), with units and
   device classes where known;
-* diagnostic sensors for `room_input` (`Thermostat` / `Stove probe` / `WiFi probe`) and
-  `wifi_sonde_interval_1` (`min`);
+* diagnostic sensor `wifi_sonde_interval_1` (`min`) and config select `room_input` (`Thermostat` /
+  `Stove probe` / `WiFi probe`);
 * switches: power, eco mode, silent mode, active mode, chronostat, sleep, sound effects,
   diagnostics;
 * numbers: target temperature (5–40 °C, 0.5 steps), boiler setpoint (30–80 °C), power level (1–5),
@@ -367,7 +369,7 @@ The command subscription is the exact `Maestro/Command` topic, so per-command to
 
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
-mvn test          # 60 unit and route tests
+mvn test          # 62 unit and route tests
 mvn spring-boot:run
 ```
 

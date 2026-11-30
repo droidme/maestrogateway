@@ -121,16 +121,23 @@ class DiscoveryPayloadFactoryTest {
     }
 
     @Test
-    void createsDiagnosticSensorsForRoomInputAndWifiProbeInterval() {
+    void createsRoomInputSelectAndWifiProbeIntervalDiagnosticSensor() {
         List<DiscoveryEntity> entities = entities();
 
         DiscoveryEntity roomInput = find(entities, "room_input");
+        assertThat(roomInput.component()).isEqualTo("select");
         assertThat(roomInput.payload())
                 .containsEntry("state_topic", "Maestro")
-                .containsEntry("entity_category", "diagnostic");
+                .containsEntry("command_topic", "Maestro/Command")
+                .containsEntry("entity_category", "config")
+                .containsEntry("options", List.of("Thermostat", "Stove probe", "WiFi probe"));
         assertThat((String) roomInput.payload().get("value_template"))
                 .contains("255:'WiFi probe'")
-                .contains("1:'Stove probe'");
+                .contains("1:'Stove probe'")
+                .contains("this.state");
+        assertThat((String) roomInput.payload().get("command_template"))
+                .contains("'WiFi probe':255")
+                .contains("\"Command\":\"Room_Input\"");
 
         DiscoveryEntity interval = find(entities, "wifi_sonde_interval_1");
         assertThat(interval.payload())

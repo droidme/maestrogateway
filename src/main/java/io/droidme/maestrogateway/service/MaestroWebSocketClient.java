@@ -296,6 +296,10 @@ public class MaestroWebSocketClient implements ApplicationListener<ApplicationRe
                     socket.sendText(encoded.get(), true).get(5, TimeUnit.SECONDS);
                     metrics.commandSent();
                     log.info("Websocket: sent {}", encoded.get());
+                    if (command.definition().type() == CommandType.WRITE_DATABASE_BYTE
+                            && commands.getExtraParameters() != null) {
+                        commandQueue.put(new PendingCommand(commands.getExtraParameters(), "0"));
+                    }
                 } catch (Exception e) {
                     if (probeNumber > 0) {
                         lastProbeNumber.compareAndSet(probeNumber, 0);

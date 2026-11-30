@@ -32,6 +32,7 @@ public class CommandEncoder {
             case REFRESH -> Optional.empty();
             case DATETIME -> encodeDateTime(rawValue);
             case WIFI_PROBE -> encodeWifiProbe(command, rawValue);
+            case WRITE_DATABASE_BYTE -> encodeDatabaseByte(command, rawValue);
             default -> encodeWrite(command, rawValue);
         };
     }
@@ -67,6 +68,25 @@ public class CommandEncoder {
         long halfDegrees = Math.round(number * 2.0);
         return Optional.of("C|RecuperaTemperaturaWiFi|" + command.maestroId() + "|" + halfDegrees
                 + "|" + DEFAULT_PROBE_VERSION + "|00|" + DEFAULT_PROBE_QUALITY);
+    }
+
+    private Optional<String> encodeDatabaseByte(CommandDefinition command, String rawValue) {
+        Double number = parsePlainNumber(rawValue);
+        if (number == null || number != Math.rint(number)) {
+            log.warn("Ignoring {} value '{}': expected integer", command.name(), rawValue);
+            return Optional.empty();
+        }
+        int val = number.intValue();
+        if (command.maestroId() == 356 && val != 0 && val != 1 && val != 255) {
+            log.warn("Ignoring {} value '{}': expected 0 (thermostat), 1 (stove probe), or 255 (WiFi probe)",
+                    command.name(), rawValue);
+            return Optional.empty();
+        }
+        if (val < 0 || val > 255) {
+            log.warn("Ignoring {} value '{}': expected byte in 0..255", command.name(), rawValue);
+            return Optional.empty();
+        }
+        return Optional.of(String.format("C|WriteBancaDati|%d|1|%02x", command.maestroId(), val));
     }
 
     private Optional<String> encodeWrite(CommandDefinition command, String rawValue) {

@@ -12,10 +12,15 @@ import static org.mockito.Mockito.when;
 
 import io.droidme.maestrogateway.TestProperties;
 import io.droidme.maestrogateway.config.MaestroProperties;
+import io.droidme.maestrogateway.protocol.CommandRegistry;
 import io.droidme.maestrogateway.protocol.InformationRegistry;
+import io.droidme.maestrogateway.service.ChangeDetector;
+import io.droidme.maestrogateway.service.CommandQueue;
 import io.droidme.maestrogateway.service.MqttPublisher;
 import io.droidme.maestrogateway.service.MqttTopics;
+import io.droidme.maestrogateway.service.PendingCommand;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -76,5 +81,28 @@ class HomeAssistantDiscoveryTest {
         discovery.publishAll();
 
         verify(publisher, never()).publishJson(anyString(), any(), eq(true));
+    }
+
+    @Test
+    void firstDiscoveryClearsChangeCacheAndRequestsFreshState() throws Exception {
+        MaestroProperties properties = TestProperties.defaults();
+        DiscoveryPayloadFactory factory = new DiscoveryPayloadFactory(properties, new InformationRegistry(),
+                new MqttTopics(properties));
+        ChangeDetector changeDetector = new ChangeDetector();
+        changeDetector.changed(Map.of("Room_Input", 1));
+        CommandQueue queue = new CommandQueue();
+        HomeAssistantDiscovery wired = new HomeAssistantDiscovery(
+                properties, factory, publisher, changeDetector, queue, new CommandRegistry());
+        when(publisher.publishJson(anyString(), any(), eq(true))).thenReturn(true);
+
+        wired.publishAll();
+
+        assertThat(changeDetector.size()).isZero();
+        PendingCommand first = queue.poll(10, TimeUnit.MILLISECONDS);
+        PendingCommand second = queue.poll(10, TimeUnit.MILLISECONDS);
+        assertThat(first).isNotNull();
+        assertThat(first.definition().name()).isEqualTo("GetInfo");
+        assertThat(second).isNotNull();
+        assertThat(second.definition().name()).isEqualTo("GetExtraParameters");
     }
 }
