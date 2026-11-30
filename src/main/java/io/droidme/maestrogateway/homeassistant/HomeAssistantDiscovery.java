@@ -1,12 +1,17 @@
 package io.droidme.maestrogateway.homeassistant;
 
 import io.droidme.maestrogateway.config.MaestroProperties;
+import io.droidme.maestrogateway.protocol.CommandRegistry;
+import io.droidme.maestrogateway.service.ChangeDetector;
+import io.droidme.maestrogateway.service.CommandQueue;
 import io.droidme.maestrogateway.service.MqttPublisher;
+import io.droidme.maestrogateway.service.PendingCommand;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -25,14 +30,27 @@ public class HomeAssistantDiscovery {
     private final MaestroProperties properties;
     private final DiscoveryPayloadFactory factory;
     private final MqttPublisher publisher;
+    private final ChangeDetector changeDetector;
+    private final CommandQueue commandQueue;
+    private final CommandRegistry commandRegistry;
     private final AtomicLong lastPublishedAt = new AtomicLong();
     private final AtomicBoolean firstPublish = new AtomicBoolean(true);
 
     public HomeAssistantDiscovery(MaestroProperties properties, DiscoveryPayloadFactory factory,
             MqttPublisher publisher) {
+        this(properties, factory, publisher, new ChangeDetector(), new CommandQueue(), new CommandRegistry());
+    }
+
+    @Autowired
+    public HomeAssistantDiscovery(MaestroProperties properties, DiscoveryPayloadFactory factory,
+            MqttPublisher publisher, ChangeDetector changeDetector, CommandQueue commandQueue,
+            CommandRegistry commandRegistry) {
         this.properties = properties;
         this.factory = factory;
         this.publisher = publisher;
+        this.changeDetector = changeDetector;
+        this.commandQueue = commandQueue;
+        this.commandRegistry = commandRegistry;
     }
 
     @Scheduled(initialDelayString = "${maestro.home-assistant.initial-delay-ms:5000}",
@@ -61,6 +79,9 @@ public class HomeAssistantDiscovery {
             lastPublishedAt.set(now);
             if (firstPublish.compareAndSet(true, false)) {
                 log.info("Home Assistant discovery published ({} entities on '{}')", entities.size(), prefix);
+                changeDetector.clear();
+                commandQueue.put(new PendingCommand(commandRegistry.getInfo(), "0"));
+                commandQueue.put(new PendingCommand(commandRegistry.getExtraParameters(), "0"));
             } else {
                 log.debug("Home Assistant discovery refreshed ({} entities on '{}')", entities.size(), prefix);
             }

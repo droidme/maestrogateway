@@ -62,5 +62,9 @@ class CommandRegistryTest {
             assertThat(command.maestroId()).isEqualTo(11);
             assertThat(command.type()).isEqualTo(CommandType.GET_EXTRA_PARAMETERS);
         });
+        assertThat(registry.find("Room_Input")).hasValueSatisfying(command -> {
+            assertThat(command.maestroId()).isEqualTo(356);
+            assertThat(command.type()).isEqualTo(CommandType.WRITE_DATABASE_BYTE);
+        });
     }
 }

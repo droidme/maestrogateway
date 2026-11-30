@@ -37,8 +37,10 @@ public class DiscoveryPayloadFactory {
             "Eco_Mode", "Silent_Mode", "Active_Mode", "Chronostat", "Sleep", "Sound_Effects",
             "Profile", "Temperature_Setpoint", "Boiler_Setpoint", "Power_Level", "Fan_State");
 
-    private static final List<String> PROFILE_OPTIONS = List.of(
-            "Manual", "Dynamic", "Overnight", "Comfort", "Power");
+    private static final Map<Integer, String> PROFILE_OPTIONS = orderedOptions(
+            0, "Manual", 1, "Dynamic", 2, "Overnight", 3, "Comfort", 4, "Power");
+    private static final Map<Integer, String> ROOM_INPUT_OPTIONS = orderedOptions(
+            0, "Thermostat", 1, "Stove probe", 255, "WiFi probe");
 
     private final MaestroProperties properties;
     private final InformationRegistry information;
@@ -87,10 +89,10 @@ public class DiscoveryPayloadFactory {
         entities.add(numberEntity("fan_state", "Fan speed", "Fan_State", "Fan_State",
                 0, 6, 1, null, null, "mdi:fan"));
 
-        entities.add(selectEntity("profile", "Profile", "Profile", "Profile", PROFILE_OPTIONS, "mdi:tune"));
+        entities.add(selectEntity("profile", "Profile", "Profile", "Profile", PROFILE_OPTIONS, "mdi:tune", null));
+        entities.add(selectEntity("room_input", "Room input", "Room_Input", "Room_Input",
+                ROOM_INPUT_OPTIONS, "mdi:thermometer-lines", "config"));
 
-        entities.add(diagnosticMappedSensor("room_input", "Room input", "Room_Input",
-                Map.of(0, "Thermostat", 1, "Stove probe", 255, "WiFi probe"), "mdi:thermometer-lines"));
         entities.add(diagnosticNumericSensor("wifi_sonde_interval_1", "WiFi probe 1 interval",
                 "WifiSondeInterval1", "min", "mdi:timer-outline"));
 
@@ -141,21 +143,6 @@ public class DiscoveryPayloadFactory {
         return new DiscoveryEntity(component, objectId, payload);
     }
 
-    private DiscoveryEntity diagnosticMappedSensor(String objectId, String name, String stateKey,
-            Map<Integer, String> labels, String icon) {
-        Map<String, Object> payload = base(name, objectId);
-        String mapping = labels.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .map(entry -> entry.getKey() + ":'" + escapeJinja(entry.getValue()) + "'")
-                .collect(Collectors.joining(",", "{", "}"));
-        payload.put("state_topic", topics.json());
-        payload.put("value_template", "{% if value_json." + stateKey + " is defined %}{% set v = value_json."
-                + stateKey + " | int(-1) %}{{ " + mapping + ".get(v, 'Unknown (' ~ v ~ ')') }}{% else %}{{ this.state }}{% endif %}");
-        payload.put("icon", icon);
-        payload.put("entity_category", "diagnostic");
-        return new DiscoveryEntity("sensor", objectId, payload);
-    }
-
     private DiscoveryEntity diagnosticNumericSensor(String objectId, String name, String stateKey,
             String unit, String icon) {
         Map<String, Object> payload = base(name, objectId);
@@ -202,14 +189,17 @@ public class DiscoveryPayloadFactory {
     }
 
     private DiscoveryEntity selectEntity(String objectId, String name, String command, String stateKey,
-            List<String> options, String icon) {
+            Map<Integer, String> options, String icon, String entityCategory) {
         Map<String, Object> payload = base(name, objectId);
-        payload.put("options", options);
+        payload.put("options", List.copyOf(options.values()));
         payload.put("state_topic", topics.json());
         payload.put("value_template", selectValueTemplate(stateKey, options));
         payload.put("command_topic", topics.commandTopic());
         payload.put("command_template", selectCommandTemplate(command, options));
         payload.put("icon", icon);
+        if (entityCategory != null) {
+            payload.put("entity_category", entityCategory);
+        }
         return new DiscoveryEntity("select", objectId, payload);
     }
 
@@ -276,24 +266,27 @@ public class DiscoveryPayloadFactory {
                 + mapping + ".get(s, 'Unknown (' ~ s ~ ')') }}{% else %}{{ this.state }}{% endif %}";
     }
 
-    private static String selectValueTemplate(String key, List<String> options) {
-        String opts = options.stream()
-                .map(opt -> "'" + escapeJinja(opt) + "'")
-                .collect(Collectors.joining(",", "[", "]"));
-        return "{% set opts = " + opts + " %}{% if value_json." + key + " is defined %}{% set idx = value_json."
-                + key + " | int(-1) %}{{ opts[idx] if 0 <= idx < opts | length else 'Unknown' }}{% else %}{{ this.state }}{% endif %}";
+    private static String selectValueTemplate(String key, Map<Integer, String> options) {
+        String mapping = options.entrySet().stream()
+                .map(entry -> entry.getKey() + ":'" + escapeJinja(entry.getValue()) + "'")
+                .collect(Collectors.joining(",", "{", "}"));
+        return "{% set m = " + mapping + " %}{% if value_json." + key + " is defined %}{{ m.get(value_json."
+                + key + " | int(-1), 'Unknown') }}{% else %}{{ this.state }}{% endif %}";
     }
 
-    private static String selectCommandTemplate(String command, List<String> options) {
-        StringBuilder mapping = new StringBuilder("{");
-        for (int i = 0; i < options.size(); i++) {
-            if (i > 0) {
-                mapping.append(",");
-            }
-            mapping.append("'").append(escapeJinja(options.get(i))).append("':").append(i);
-        }
-        mapping.append("}");
+    private static String selectCommandTemplate(String command, Map<Integer, String> options) {
+        String mapping = options.entrySet().stream()
+                .map(entry -> "'" + escapeJinja(entry.getValue()) + "':" + entry.getKey())
+                .collect(Collectors.joining(",", "{", "}"));
         return "{% set m = " + mapping + " %}{\"Command\":\"" + command + "\",\"Value\":\"{{ m[value] }}\"}";
+    }
+
+    private static Map<Integer, String> orderedOptions(Object... entries) {
+        Map<Integer, String> map = new LinkedHashMap<>();
+        for (int i = 0; i < entries.length; i += 2) {
+            map.put((Integer) entries[i], (String) entries[i + 1]);
+        }
+        return java.util.Collections.unmodifiableMap(map);
     }
 
     private static String escapeJinja(String value) {

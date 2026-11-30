@@ -202,7 +202,11 @@ Connection status is published as `{"Status":"connected"}` / `{"Status":"disconn
 topic. `Maestro/state = ON` is published every poll while connected as a heartbeat on its own topic.
 
 The full field list matches the Python gateway (61 information fields). Only changed values are
-published. Unknown/new firmware fields are published as `Unknown<n>`.
+published. Unknown/new firmware fields are published as `Unknown<n>`. Note that
+`WifiSondeTemperature1`…`3` remain raw half-degree integers for Python gateway compatibility (e.g.
+`43` = `21.5 °C`, `255` = absent). In addition, `Room_Input` (`0` = thermostat, `1` = stove probe,
+`255` = WiFi probe) is read from `C|RecuperoParametriExtra|11`, and `WifiSondeInterval1`…`3`
+report the expected interval in minutes returned by the stove after a virtual probe update.
 
 ### Commands
 
@@ -217,19 +221,77 @@ mosquitto_pub -t 'Maestro/Command' -m '{"Command":"Eco_Mode","Value":1}'
 mosquitto_pub -t 'Maestro/Command' -m '{"Command":"Refresh","Value":1}'                # clear change cache
 mosquitto_pub -t 'Maestro/Command' -m '{"Command":"GetInfo","Value":1}'                # poll immediately
 mosquitto_pub -t 'Maestro/Command' -m '{"Command":"Set_DateTime","Value":"NOW"}'       # sync stove clock
+mosquitto_pub -t 'Maestro/Command' -m '{"Command":"WifiSonde_Temperature1","Value":21.5}'  # virtual WiFi probe
 ```
 
 Supported command names:
 
 | Group | Commands |
 |---|---|
-| Basic | `Power`, `Power_Level`, `Temperature_Setpoint`, `Boiler_Setpoint`, `Fan_State`, `DuctedFan1`, `DuctedFan2`, `Eco_Mode`, `Silent_Mode`, `Active_Mode`, `Control_Mode`, `Chronostat`, `Chronostat_T1`…`T3`, `Profile`, `Sleep`, `Summer_Mode`, `Pellet_Sensor`, `Adaptive_Mode`, `AntiFreeze`, `Sound_Effects`, `Celsius_Fahrenheit`, `Feeding_Screw`, `Reset_Alarm`, `Reset_Active` |
+| Basic | `Power`, `Power_Level`, `Temperature_Setpoint`, `Boiler_Setpoint`, `Fan_State`, `DuctedFan1`, `DuctedFan2`, `Eco_Mode`, `Silent_Mode`, `Active_Mode`, `Control_Mode`, `Chronostat`, `Chronostat_T1`…`T3`, `Profile`, `Sleep`, `Summer_Mode`, `Pellet_Sensor`, `Adaptive_Mode`, `AntiFreeze`, `Sound_Effects`, `Celsius_Fahrenheit`, `Feeding_Screw`, `Reset_Alarm`, `Reset_Active`, `WifiSonde_Temperature1`…`3`, `Room_Input` |
 | Diagnostics | `Diagnostics`, `RPM_Fam_Fume`, `RPM_WormWheel`, `Active`, `Ignitor`, `FrontFan`, `Pump_PWM`, `3wayvalve`, `Diagnostics_DuctedFan1`, `Diagnostics_DuctedFan2` |
 | Date/time | `Set_DateTime` (`NOW` or `ddMMyyyyHHmm`) |
-| Daemon | `Refresh`, `GetInfo` |
+| Daemon | `Refresh`, `GetInfo`, `GetExtraParameters` |
 
 Diagnostics commands only work while the stove is **off** and in diagnostics mode. `Reset_Alarm`
 and `Reset_Active` expect `255`.
+
+### Virtual WiFi room probe (Home Assistant sensor)
+
+`WifiSonde_Temperature1`…`3` allow feeding an external temperature (for example from any Home
+Assistant sensor) to the stove instead of the physical MCZ WiFi probe (`C|RecuperaTemperaturaWiFi|51…53|<T*2>|1.3.1|00|80`,
+rounded to half degrees, accepted range `0`–`100 °C`).
+
+* **Room input guard:** Enable the WiFi probe as the room temperature source on the stove first
+  (in the MCZ app, via the Home Assistant `Room input` config select, or `{"Command":"Room_Input","Value":255}`),
+  so `Room_Input` reports `255`. Because `Room_Input` writes to the stove's permanent memory
+  (`C|WriteBancaDati|356|1|ff`), only change it manually—never from a periodic automation. If
+  `Room_Input` is known and not `255`, the gateway skips `WifiSonde_Temperature*` with a warning
+  to avoid overwriting the stove's own internal probe reading.
+* **Keep updates periodic:** The stove replies with the expected interval in minutes (usually `15`,
+  published as `WifiSondeInterval1`). If updates stop arriving, the stove falls back to manual mode
+  and marks the probe disconnected.
+* **Do not send unavailable values:** Only publish when your source sensor provides a valid number.
+
+Example Home Assistant automation (sending every 10 minutes):
+
+```yaml
+alias: "MCZ Stove: Send room temperature to WiFi probe"
+mode: single
+triggers:
+  - trigger: time_pattern
+    minutes: "/10"
+  - trigger: homeassistant
+    event: start
+conditions:
+  - condition: template
+    value_template: >
+      {% set t = states('sensor.your_room_temperature_sensor') %}
+      {{ is_number(t) and 0 <= (t | float) <= 50 }}
+actions:
+  - delay:
+      seconds: "{{ 15 if trigger.platform == 'homeassistant' else 0 }}"
+  - action: mqtt.publish
+    data:
+      topic: "Maestro/Command"
+      payload: >
+        {{ {"Command": "WifiSonde_Temperature1",
+            "Value": states('sensor.your_room_temperature_sensor') | float | round(1)} | to_json }}
+```
+
+Optional Home Assistant template sensor to display `WifiSondeTemperature1` in °C:
+
+```yaml
+template:
+  - sensor:
+      - name: "MCZ WiFi probe 1 temperature"
+        unit_of_measurement: "°C"
+        device_class: temperature
+        availability: >
+          {{ is_number(states('sensor.mcz_stove_wifisondetemperature1'))
+             and (states('sensor.mcz_stove_wifisondetemperature1') | int) != 255 }}
+        state: "{{ (states('sensor.mcz_stove_wifisondetemperature1') | float) / 2 }}"
+```
 
 ---
 
@@ -240,6 +302,8 @@ With `maestro.home-assistant.enabled=true` the gateway publishes retained discov
 
 * every information field as a `sensor` (or `binary_sensor` for on/off fields), with units and
   device classes where known;
+* diagnostic sensor `wifi_sonde_interval_1` (`min`) and config select `room_input` (`Thermostat` /
+  `Stove probe` / `WiFi probe`);
 * switches: power, eco mode, silent mode, active mode, chronostat, sleep, sound effects,
   diagnostics;
 * numbers: target temperature (5–40 °C, 0.5 steps), boiler setpoint (30–80 °C), power level (1–5),
@@ -305,7 +369,7 @@ The command subscription is the exact `Maestro/Command` topic, so per-command to
 
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
-mvn test          # 52 unit and route tests
+mvn test          # 62 unit and route tests
 mvn spring-boot:run
 ```
 

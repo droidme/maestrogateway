@@ -20,6 +20,8 @@ public enum CommandType {
     GET_EXTRA_PARAMETERS,
     /** Sends {@code C|RecuperaTemperaturaWiFi|<maestroId>|<halfDeg>|1.3.1|00|80}. */
     WIFI_PROBE,
+    /** Writes a single byte to a database cell ({@code C|WriteBancaDati|<cell>|1|<hex>}). */
+    WRITE_DATABASE_BYTE,
     /** Handled by the daemon (clears the change cache), never sent to the stove. */
     REFRESH
 }

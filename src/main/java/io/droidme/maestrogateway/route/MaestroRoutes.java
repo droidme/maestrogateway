@@ -2,6 +2,7 @@ package io.droidme.maestrogateway.route;
 
 import io.droidme.maestrogateway.config.MaestroProperties;
 import io.droidme.maestrogateway.protocol.CommandRegistry;
+import io.droidme.maestrogateway.service.ChangeDetector;
 import io.droidme.maestrogateway.service.CommandQueue;
 import io.droidme.maestrogateway.service.MaestroWebSocketClient;
 import io.droidme.maestrogateway.service.MqttPublisher;
@@ -36,6 +37,7 @@ public class MaestroRoutes extends RouteBuilder {
     private final ChangeFilterProcessor changeFilterProcessor;
     private final InfoPublishProcessor infoPublishProcessor;
     private final CommandIngestProcessor commandIngestProcessor;
+    private final ChangeDetector changeDetector;
     private final MaestroWebSocketClient webSocketClient;
     private final CommandQueue commandQueue;
     private final CommandRegistry commandRegistry;
@@ -44,14 +46,16 @@ public class MaestroRoutes extends RouteBuilder {
 
     public MaestroRoutes(MaestroProperties properties, MqttTopics topics, FrameProcessor frameProcessor,
             ChangeFilterProcessor changeFilterProcessor, InfoPublishProcessor infoPublishProcessor,
-            CommandIngestProcessor commandIngestProcessor, MaestroWebSocketClient webSocketClient,
-            CommandQueue commandQueue, CommandRegistry commandRegistry, MqttPublisher mqttPublisher) {
+            CommandIngestProcessor commandIngestProcessor, ChangeDetector changeDetector,
+            MaestroWebSocketClient webSocketClient, CommandQueue commandQueue,
+            CommandRegistry commandRegistry, MqttPublisher mqttPublisher) {
         this.properties = properties;
         this.topics = topics;
         this.frameProcessor = frameProcessor;
         this.changeFilterProcessor = changeFilterProcessor;
         this.infoPublishProcessor = infoPublishProcessor;
         this.commandIngestProcessor = commandIngestProcessor;
+        this.changeDetector = changeDetector;
         this.webSocketClient = webSocketClient;
         this.commandQueue = commandQueue;
         this.commandRegistry = commandRegistry;
@@ -83,8 +87,9 @@ public class MaestroRoutes extends RouteBuilder {
                 .routeId("stove-poll")
                 .filter(exchange -> webSocketClient.isConnected())
                 .process(exchange -> {
+                    boolean cacheEmpty = changeDetector.size() == 0;
                     commandQueue.put(new PendingCommand(commandRegistry.getInfo(), "0"));
-                    if (pollTicks.incrementAndGet() % EXTRA_POLL_EVERY_N_TICKS == 0) {
+                    if (cacheEmpty || pollTicks.incrementAndGet() % EXTRA_POLL_EVERY_N_TICKS == 0) {
                         commandQueue.put(new PendingCommand(commandRegistry.getExtraParameters(), "0"));
                     }
                 })

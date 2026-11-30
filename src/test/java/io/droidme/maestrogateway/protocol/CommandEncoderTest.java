@@ -98,4 +98,16 @@ class CommandEncoderTest {
         assertThat(encoder.encode(probe, "unavailable")).isEmpty();
         assertThat(encoder.encode(probe, "")).isEmpty();
     }
+
+    @Test
+    void encodesAndValidatesRoomInputDatabaseCommand() {
+        CommandDefinition roomInput = registry.find("Room_Input").orElseThrow();
+        assertThat(encoder.encode(roomInput, "0")).hasValue("C|WriteBancaDati|356|1|00");
+        assertThat(encoder.encode(roomInput, "1")).hasValue("C|WriteBancaDati|356|1|01");
+        assertThat(encoder.encode(roomInput, "255")).hasValue("C|WriteBancaDati|356|1|ff");
+
+        assertThat(encoder.encode(roomInput, "2")).isEmpty();
+        assertThat(encoder.encode(roomInput, "1.5")).isEmpty();
+        assertThat(encoder.encode(roomInput, "on")).isEmpty();
+    }
 }

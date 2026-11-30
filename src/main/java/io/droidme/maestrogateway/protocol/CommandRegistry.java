@@ -61,6 +61,7 @@ public class CommandRegistry {
         register(new CommandDefinition("WifiSonde_Temperature1", 51, CommandType.WIFI_PROBE, CommandCategory.BASIC));
         register(new CommandDefinition("WifiSonde_Temperature2", 52, CommandType.WIFI_PROBE, CommandCategory.BASIC));
         register(new CommandDefinition("WifiSonde_Temperature3", 53, CommandType.WIFI_PROBE, CommandCategory.BASIC));
+        register(new CommandDefinition("Room_Input", 356, CommandType.WRITE_DATABASE_BYTE, CommandCategory.BASIC));
 
         // Diagnostics (only accepted while the stove is powered off and in diagnostics mode)
         register(new CommandDefinition("Diagnostics", 100, CommandType.ON_OFF, CommandCategory.DIAGNOSTICS));
