@@ -47,4 +47,20 @@ class CommandRegistryTest {
         assertThat(registry.find("")).isEmpty();
         assertThat(registry.find(null)).isEmpty();
     }
+
+    @Test
+    void registersWifiProbesAndExtraParametersCommand() {
+        assertThat(registry.find("WifiSonde_Temperature1")).hasValueSatisfying(command -> {
+            assertThat(command.maestroId()).isEqualTo(51);
+            assertThat(command.type()).isEqualTo(CommandType.WIFI_PROBE);
+        });
+        assertThat(registry.find("wifisonde_temperature2")).hasValueSatisfying(command ->
+                assertThat(command.maestroId()).isEqualTo(52));
+        assertThat(registry.find("WifiSonde_Temperature3")).hasValueSatisfying(command ->
+                assertThat(command.maestroId()).isEqualTo(53));
+        assertThat(registry.find("GetExtraParameters")).hasValueSatisfying(command -> {
+            assertThat(command.maestroId()).isEqualTo(11);
+            assertThat(command.type()).isEqualTo(CommandType.GET_EXTRA_PARAMETERS);
+        });
+    }
 }

@@ -1,5 +1,6 @@
 package io.droidme.maestrogateway.service;
 
+import java.util.Map;
 import org.apache.camel.ProducerTemplate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +25,18 @@ public class CamelFrameSink implements FrameSink {
             templateProvider.getObject().sendBody("direct:maestroFrame", frame);
         } catch (Exception e) {
             log.warn("Could not process stove frame: {}", rootMessage(e));
+        }
+    }
+
+    @Override
+    public void acceptFields(Map<String, Object> fields) {
+        if (fields == null || fields.isEmpty()) {
+            return;
+        }
+        try {
+            templateProvider.getObject().sendBody("direct:maestroFrame", fields);
+        } catch (Exception e) {
+            log.warn("Could not process stove fields: {}", rootMessage(e));
         }
     }
 

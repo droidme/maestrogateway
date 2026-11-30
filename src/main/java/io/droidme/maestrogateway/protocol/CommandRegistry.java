@@ -29,6 +29,7 @@ public class CommandRegistry {
         // Daemon control
         register(new CommandDefinition("Refresh", 0, CommandType.REFRESH, CommandCategory.DAEMON));
         register(new CommandDefinition("GetInfo", 0, CommandType.GET_INFO, CommandCategory.DAEMON));
+        register(new CommandDefinition("GetExtraParameters", 11, CommandType.GET_EXTRA_PARAMETERS, CommandCategory.DAEMON));
 
         // Basic commands
         register(new CommandDefinition("Temperature_Setpoint", 42, CommandType.TEMPERATURE, CommandCategory.BASIC));
@@ -57,6 +58,9 @@ public class CommandRegistry {
         register(new CommandDefinition("AntiFreeze", 154, CommandType.INT, CommandCategory.BASIC));
         register(new CommandDefinition("Reset_Active", 2, CommandType.INT, CommandCategory.BASIC));
         register(new CommandDefinition("Reset_Alarm", 1, CommandType.INT, CommandCategory.BASIC));
+        register(new CommandDefinition("WifiSonde_Temperature1", 51, CommandType.WIFI_PROBE, CommandCategory.BASIC));
+        register(new CommandDefinition("WifiSonde_Temperature2", 52, CommandType.WIFI_PROBE, CommandCategory.BASIC));
+        register(new CommandDefinition("WifiSonde_Temperature3", 53, CommandType.WIFI_PROBE, CommandCategory.BASIC));
 
         // Diagnostics (only accepted while the stove is powered off and in diagnostics mode)
         register(new CommandDefinition("Diagnostics", 100, CommandType.ON_OFF, CommandCategory.DIAGNOSTICS));
@@ -119,6 +123,10 @@ public class CommandRegistry {
 
     public CommandDefinition getInfo() {
         return commands.get("GetInfo");
+    }
+
+    public CommandDefinition getExtraParameters() {
+        return commands.get("GetExtraParameters");
     }
 
     /** All primary commands (aliases excluded). */

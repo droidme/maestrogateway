@@ -17,7 +17,13 @@ public class FrameProcessor implements Processor {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public void process(Exchange exchange) {
+        Object body = exchange.getIn().getBody();
+        if (body instanceof Map<?, ?> map) {
+            exchange.getIn().setBody(map.isEmpty() ? null : (Map<String, Object>) map);
+            return;
+        }
         String frame = exchange.getIn().getBody(String.class);
         Map<String, Object> parsed = parser.parse(frame);
         exchange.getIn().setBody(parsed.isEmpty() ? null : parsed);

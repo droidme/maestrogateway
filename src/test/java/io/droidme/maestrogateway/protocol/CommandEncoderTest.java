@@ -72,4 +72,30 @@ class CommandEncoderTest {
         assertThat(encode("Reset_Alarm", "255")).isEqualTo("C|WriteParametri|1|255");
         assertThat(encode("Reset_Active", "255")).isEqualTo("C|WriteParametri|2|255");
     }
+
+    @Test
+    void encodesExtraParametersAndWifiProbeTemperatures() {
+        assertThat(encode("GetExtraParameters", "0")).isEqualTo("C|RecuperoParametriExtra|11");
+        assertThat(encode("WifiSonde_Temperature1", "21.5"))
+                .isEqualTo("C|RecuperaTemperaturaWiFi|51|43|1.3.1|00|80");
+        assertThat(encode("WifiSonde_Temperature2", "23.3"))
+                .isEqualTo("C|RecuperaTemperaturaWiFi|52|47|1.3.1|00|80");
+        assertThat(encode("WifiSonde_Temperature3", "0"))
+                .isEqualTo("C|RecuperaTemperaturaWiFi|53|0|1.3.1|00|80");
+        assertThat(encode("WifiSonde_Temperature1", "100"))
+                .isEqualTo("C|RecuperaTemperaturaWiFi|51|200|1.3.1|00|80");
+    }
+
+    @Test
+    void rejectsOutOfRangeOrNonNumericWifiProbeValues() {
+        CommandDefinition probe = registry.find("WifiSonde_Temperature1").orElseThrow();
+        assertThat(encoder.encode(probe, "-0.5")).isEmpty();
+        assertThat(encoder.encode(probe, "100.5")).isEmpty();
+        assertThat(encoder.encode(probe, "NaN")).isEmpty();
+        assertThat(encoder.encode(probe, "Infinity")).isEmpty();
+        assertThat(encoder.encode(probe, "on")).isEmpty();
+        assertThat(encoder.encode(probe, "off")).isEmpty();
+        assertThat(encoder.encode(probe, "unavailable")).isEmpty();
+        assertThat(encoder.encode(probe, "")).isEmpty();
+    }
 }

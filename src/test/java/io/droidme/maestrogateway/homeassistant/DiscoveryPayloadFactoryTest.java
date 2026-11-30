@@ -119,4 +119,25 @@ class DiscoveryPayloadFactoryTest {
                 .extracting(DiscoveryEntity::objectId)
                 .doesNotHaveDuplicates();
     }
+
+    @Test
+    void createsDiagnosticSensorsForRoomInputAndWifiProbeInterval() {
+        List<DiscoveryEntity> entities = entities();
+
+        DiscoveryEntity roomInput = find(entities, "room_input");
+        assertThat(roomInput.payload())
+                .containsEntry("state_topic", "Maestro")
+                .containsEntry("entity_category", "diagnostic");
+        assertThat((String) roomInput.payload().get("value_template"))
+                .contains("255:'WiFi probe'")
+                .contains("1:'Stove probe'");
+
+        DiscoveryEntity interval = find(entities, "wifi_sonde_interval_1");
+        assertThat(interval.payload())
+                .containsEntry("state_topic", "Maestro")
+                .containsEntry("unit_of_measurement", "min")
+                .containsEntry("entity_category", "diagnostic");
+        assertThat((String) interval.payload().get("value_template"))
+                .contains("value_json.WifiSondeInterval1 is defined");
+    }
 }

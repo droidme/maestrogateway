@@ -16,6 +16,10 @@ public enum CommandType {
     DATETIME,
     /** Sends {@code C|RecuperoInfo}, no value. */
     GET_INFO,
+    /** Sends {@code C|RecuperoParametriExtra|<maestroId>}, no value. */
+    GET_EXTRA_PARAMETERS,
+    /** Sends {@code C|RecuperaTemperaturaWiFi|<maestroId>|<halfDeg>|1.3.1|00|80}. */
+    WIFI_PROBE,
     /** Handled by the daemon (clears the change cache), never sent to the stove. */
     REFRESH
 }

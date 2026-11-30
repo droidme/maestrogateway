@@ -9,6 +9,7 @@ import io.droidme.maestrogateway.service.MqttTopics;
 import io.droidme.maestrogateway.service.PendingCommand;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.camel.builder.RouteBuilder;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +28,8 @@ public class MaestroRoutes extends RouteBuilder {
     public static final String FRAME_ENDPOINT = "direct:maestroFrame";
     public static final String MQTT_COMMAND_ROUTE_ID = "mqtt-command";
 
+    private static final int EXTRA_POLL_EVERY_N_TICKS = 40;
+
     private final MaestroProperties properties;
     private final MqttTopics topics;
     private final FrameProcessor frameProcessor;
@@ -37,6 +40,7 @@ public class MaestroRoutes extends RouteBuilder {
     private final CommandQueue commandQueue;
     private final CommandRegistry commandRegistry;
     private final MqttPublisher mqttPublisher;
+    private final AtomicInteger pollTicks = new AtomicInteger();
 
     public MaestroRoutes(MaestroProperties properties, MqttTopics topics, FrameProcessor frameProcessor,
             ChangeFilterProcessor changeFilterProcessor, InfoPublishProcessor infoPublishProcessor,
@@ -78,7 +82,12 @@ public class MaestroRoutes extends RouteBuilder {
                 + "&delay=1000&fixedRate=true")
                 .routeId("stove-poll")
                 .filter(exchange -> webSocketClient.isConnected())
-                .process(exchange -> commandQueue.put(new PendingCommand(commandRegistry.getInfo(), "0")))
+                .process(exchange -> {
+                    commandQueue.put(new PendingCommand(commandRegistry.getInfo(), "0"));
+                    if (pollTicks.incrementAndGet() % EXTRA_POLL_EVERY_N_TICKS == 0) {
+                        commandQueue.put(new PendingCommand(commandRegistry.getExtraParameters(), "0"));
+                    }
+                })
                 .process(exchange -> mqttPublisher.publishState("ON"));
     }
 }

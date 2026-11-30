@@ -89,6 +89,11 @@ public class DiscoveryPayloadFactory {
 
         entities.add(selectEntity("profile", "Profile", "Profile", "Profile", PROFILE_OPTIONS, "mdi:tune"));
 
+        entities.add(diagnosticMappedSensor("room_input", "Room input", "Room_Input",
+                Map.of(0, "Thermostat", 1, "Stove probe", 255, "WiFi probe"), "mdi:thermometer-lines"));
+        entities.add(diagnosticNumericSensor("wifi_sonde_interval_1", "WiFi probe 1 interval",
+                "WifiSondeInterval1", "min", "mdi:timer-outline"));
+
         entities.add(button("refresh", "Refresh", "Refresh", "1", "mdi:refresh", "config", "restart"));
         entities.add(button("reset_alarm", "Reset alarm", "Reset_Alarm", "255", "mdi:bell-off", null, null));
         entities.add(button("sync_clock", "Sync clock", "Set_DateTime", "NOW", "mdi:clock-check", null, null));
@@ -134,6 +139,33 @@ public class DiscoveryPayloadFactory {
             payload.put("entity_category", "diagnostic");
         }
         return new DiscoveryEntity(component, objectId, payload);
+    }
+
+    private DiscoveryEntity diagnosticMappedSensor(String objectId, String name, String stateKey,
+            Map<Integer, String> labels, String icon) {
+        Map<String, Object> payload = base(name, objectId);
+        String mapping = labels.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(entry -> entry.getKey() + ":'" + escapeJinja(entry.getValue()) + "'")
+                .collect(Collectors.joining(",", "{", "}"));
+        payload.put("state_topic", topics.json());
+        payload.put("value_template", "{% if value_json." + stateKey + " is defined %}{% set v = value_json."
+                + stateKey + " | int(-1) %}{{ " + mapping + ".get(v, 'Unknown (' ~ v ~ ')') }}{% else %}{{ this.state }}{% endif %}");
+        payload.put("icon", icon);
+        payload.put("entity_category", "diagnostic");
+        return new DiscoveryEntity("sensor", objectId, payload);
+    }
+
+    private DiscoveryEntity diagnosticNumericSensor(String objectId, String name, String stateKey,
+            String unit, String icon) {
+        Map<String, Object> payload = base(name, objectId);
+        applyState(payload, stateKey, true);
+        if (unit != null) {
+            payload.put("unit_of_measurement", unit);
+        }
+        payload.put("icon", icon);
+        payload.put("entity_category", "diagnostic");
+        return new DiscoveryEntity("sensor", objectId, payload);
     }
 
     private DiscoveryEntity switchEntity(String objectId, String name, String command, String stateKey, String icon) {

@@ -60,7 +60,7 @@ public class CommandIngestProcessor implements Processor {
                 changeDetector.clear();
                 log.info("Cleared the information cache, the next poll republishes all values");
             }
-            case GET_INFO -> queue.put(new PendingCommand(command, "0"));
+            case GET_INFO, GET_EXTRA_PARAMETERS -> queue.put(new PendingCommand(command, "0"));
             default -> queue.put(new PendingCommand(command, value == null ? "" : value));
         }
     }

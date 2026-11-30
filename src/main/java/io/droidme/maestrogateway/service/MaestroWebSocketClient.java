@@ -2,14 +2,18 @@ package io.droidme.maestrogateway.service;
 
 import io.droidme.maestrogateway.config.MaestroProperties;
 import io.droidme.maestrogateway.metrics.MaestroMetrics;
+import io.droidme.maestrogateway.protocol.CommandDefinition;
 import io.droidme.maestrogateway.protocol.CommandEncoder;
 import io.droidme.maestrogateway.protocol.CommandRegistry;
+import io.droidme.maestrogateway.protocol.CommandType;
+import io.droidme.maestrogateway.protocol.InfoFrameParser;
 import io.droidme.maestrogateway.protocol.MaestroMessageType;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -40,6 +44,9 @@ import org.springframework.stereotype.Component;
 public class MaestroWebSocketClient implements ApplicationListener<ApplicationReadyEvent>, DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(MaestroWebSocketClient.class);
+    private static final int ROOM_INPUT_UNKNOWN = -1;
+    private static final int ROOM_INPUT_WIFI_PROBE = 255;
+    private static final int PROBE_ID_BASE = 50;
 
     private final MaestroProperties properties;
     private final FrameSink frameSink;
@@ -57,6 +64,8 @@ public class MaestroWebSocketClient implements ApplicationListener<ApplicationRe
     private final AtomicBoolean connectScheduled = new AtomicBoolean();
     private final AtomicInteger failedReconnects = new AtomicInteger();
     private final AtomicLong lastFrameAt = new AtomicLong();
+    private final AtomicInteger roomInput = new AtomicInteger(ROOM_INPUT_UNKNOWN);
+    private final AtomicInteger lastProbeNumber = new AtomicInteger();
 
     private volatile WebSocket socket;
 
@@ -271,17 +280,26 @@ public class MaestroWebSocketClient implements ApplicationListener<ApplicationRe
                     commandQueue.put(command);
                     continue;
                 }
+                if (!canSendCommand(command.definition())) {
+                    log.warn("Websocket: skipping {} because stove room input is {} (expected 255 = WiFi probe)",
+                            command.definition().name(), roomInput.get());
+                    continue;
+                }
                 Optional<String> encoded = encoder.encode(command.definition(), command.value());
                 if (encoded.isEmpty()) {
                     log.debug("Websocket: not sending {}={} (unsupported or invalid value)",
                             command.definition().name(), command.value());
                     continue;
                 }
+                int probeNumber = recordPendingProbe(command.definition());
                 try {
                     socket.sendText(encoded.get(), true).get(5, TimeUnit.SECONDS);
                     metrics.commandSent();
                     log.info("Websocket: sent {}", encoded.get());
                 } catch (Exception e) {
+                    if (probeNumber > 0) {
+                        lastProbeNumber.compareAndSet(probeNumber, 0);
+                    }
                     log.warn("Websocket: sending '{}' failed: {}", encoded.get(), e.toString());
                     handleDisconnect();
                 }
@@ -294,20 +312,79 @@ public class MaestroWebSocketClient implements ApplicationListener<ApplicationRe
         }
     }
 
-    private void handleFrame(String frame) {
+    int recordPendingProbe(CommandDefinition definition) {
+        if (definition.type() != CommandType.WIFI_PROBE) {
+            return 0;
+        }
+        int probeNumber = definition.maestroId() - PROBE_ID_BASE;
+        if (probeNumber >= 1 && probeNumber <= 3) {
+            lastProbeNumber.set(probeNumber);
+            return probeNumber;
+        }
+        return 0;
+    }
+
+    boolean canSendCommand(CommandDefinition definition) {
+        if (definition.type() != CommandType.WIFI_PROBE) {
+            return true;
+        }
+        int current = roomInput.get();
+        return current == ROOM_INPUT_UNKNOWN || current == ROOM_INPUT_WIFI_PROBE;
+    }
+
+    void handleFrame(String frame) {
         lastFrameAt.set(System.currentTimeMillis());
         metrics.frameReceived();
-        if (frame.length() < 2) {
+        String normalized = normalizeFrame(frame);
+        if (normalized.length() < 2) {
             return;
         }
-        String type = frame.substring(0, 2);
-        if (MaestroMessageType.INFO.code().equals(type)) {
-            frameSink.accept(frame);
-        } else if (MaestroMessageType.STRING_DATA.code().equals(type)) {
-            log.info("Stove date/time acknowledged: {}", frame);
-        } else {
-            log.debug("Ignoring unsupported frame type {}: {}", type, frame);
+        if (normalized.length() == 2 && isHexByte(normalized)) {
+            handleProbeReply(Integer.parseInt(normalized, 16));
+            return;
         }
+        String type = normalized.substring(0, 2);
+        if (MaestroMessageType.INFO.code().equals(type)) {
+            frameSink.accept(normalized);
+        } else if (MaestroMessageType.EXTRA_PARAMETERS.code().equals(type)) {
+            InfoFrameParser.parseRoomInput(normalized).ifPresent(value -> {
+                int previous = roomInput.getAndSet(value);
+                if (previous != value) {
+                    log.info("Stove room input is {} ({})", value,
+                            value == ROOM_INPUT_WIFI_PROBE ? "WiFi probe" : "not WiFi probe");
+                }
+            });
+            frameSink.accept(normalized);
+        } else if (MaestroMessageType.STRING_DATA.code().equals(type)) {
+            log.info("Stove date/time acknowledged: {}", normalized);
+        } else {
+            log.debug("Ignoring unsupported frame type {}: {}", type, normalized);
+        }
+    }
+
+    private void handleProbeReply(int intervalMinutes) {
+        int probe = lastProbeNumber.getAndSet(0);
+        if (probe >= 1 && probe <= 3) {
+            log.info("Stove acknowledged WiFi probe {}: expected interval {} min", probe, intervalMinutes);
+            frameSink.acceptFields(Map.of("WifiSondeInterval" + probe, intervalMinutes));
+        } else {
+            log.debug("Received 2-hex reply ({} min) with no pending WiFi probe request", intervalMinutes);
+        }
+    }
+
+    private static String normalizeFrame(String frame) {
+        if (frame == null) {
+            return "";
+        }
+        String normalized = frame.replace("%7C", "|").trim();
+        while (normalized.endsWith("^")) {
+            normalized = normalized.substring(0, normalized.length() - 1).trim();
+        }
+        return normalized;
+    }
+
+    private static boolean isHexByte(String token) {
+        return Character.digit(token.charAt(0), 16) >= 0 && Character.digit(token.charAt(1), 16) >= 0;
     }
 
     private final class Listener implements WebSocket.Listener {
@@ -321,6 +398,8 @@ public class MaestroWebSocketClient implements ApplicationListener<ApplicationRe
 
         @Override
         public void onOpen(WebSocket webSocket) {
+            roomInput.set(ROOM_INPUT_UNKNOWN);
+            lastProbeNumber.set(0);
             socket = webSocket;
             connected.set(true);
             failedReconnects.set(0);
@@ -328,6 +407,7 @@ public class MaestroWebSocketClient implements ApplicationListener<ApplicationRe
             log.info("Websocket: connected to {}", uri);
             connectionListener.onConnected();
             commandQueue.put(new PendingCommand(commands.getInfo(), "0"));
+            commandQueue.put(new PendingCommand(commands.getExtraParameters(), "0"));
             webSocket.request(1);
         }
 

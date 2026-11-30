@@ -129,4 +129,13 @@ class InfoFrameParserTest {
         assertThat(InfoFrameParser.formatTimespan(3_661)).isEqualTo("1:01:01");
         assertThat(InfoFrameParser.formatTimespan(1_105_203)).isEqualTo("307:00:03");
     }
+
+    @Test
+    void parsesRoomInputFromExtraParametersFrames() {
+        assertThat(parser.parse("03|02|03|ff|012c|01")).containsExactlyEntriesOf(Map.of("Room_Input", 255));
+        assertThat(parser.parse("03|02|03|01|012c|01")).containsExactlyEntriesOf(Map.of("Room_Input", 1));
+        assertThat(InfoFrameParser.parseRoomInput("03|02|03|ff|012c|01")).hasValue(255);
+        assertThat(InfoFrameParser.parseRoomInput("03|02|03")).isEmpty();
+        assertThat(parser.parse("03|02|03|ZZ")).isEmpty();
+    }
 }

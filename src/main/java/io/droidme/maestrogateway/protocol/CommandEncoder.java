@@ -22,12 +22,16 @@ public class CommandEncoder {
     private static final Logger log = LoggerFactory.getLogger(CommandEncoder.class);
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("ddMMyyyyHHmm");
     private static final Pattern TWELVE_DIGITS = Pattern.compile("\\d{12}");
+    private static final String DEFAULT_PROBE_VERSION = "1.3.1";
+    private static final int DEFAULT_PROBE_QUALITY = 80;
 
     public Optional<String> encode(CommandDefinition command, String rawValue) {
         return switch (command.type()) {
             case GET_INFO -> Optional.of("C|RecuperoInfo");
+            case GET_EXTRA_PARAMETERS -> Optional.of("C|RecuperoParametriExtra|" + command.maestroId());
             case REFRESH -> Optional.empty();
             case DATETIME -> encodeDateTime(rawValue);
+            case WIFI_PROBE -> encodeWifiProbe(command, rawValue);
             default -> encodeWrite(command, rawValue);
         };
     }
@@ -54,6 +58,17 @@ public class CommandEncoder {
         return Optional.of("C|SalvaDataOra|" + value);
     }
 
+    private Optional<String> encodeWifiProbe(CommandDefinition command, String rawValue) {
+        Double number = parsePlainNumber(rawValue);
+        if (number == null || number < 0.0 || number > 100.0) {
+            log.warn("Ignoring {} temperature '{}': expected numeric value in 0..100 C", command.name(), rawValue);
+            return Optional.empty();
+        }
+        long halfDegrees = Math.round(number * 2.0);
+        return Optional.of("C|RecuperaTemperaturaWiFi|" + command.maestroId() + "|" + halfDegrees
+                + "|" + DEFAULT_PROBE_VERSION + "|00|" + DEFAULT_PROBE_QUALITY);
+    }
+
     private Optional<String> encodeWrite(CommandDefinition command, String rawValue) {
         Double number = parseNumber(rawValue);
         if (number == null) {
@@ -74,6 +89,22 @@ public class CommandEncoder {
         return Optional.of(prefix + command.maestroId() + "|" + encoded);
     }
 
+    private Double parsePlainNumber(String rawValue) {
+        if (rawValue == null) {
+            return null;
+        }
+        String value = rawValue.trim();
+        if (value.isEmpty()) {
+            return null;
+        }
+        try {
+            double parsed = Double.parseDouble(value);
+            return Double.isFinite(parsed) ? parsed : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private Double parseNumber(String rawValue) {
         if (rawValue == null) {
             return null;
@@ -85,13 +116,7 @@ public class CommandEncoder {
         return switch (value.toLowerCase(Locale.ROOT)) {
             case "on", "true", "yes" -> 1.0;
             case "off", "false", "no" -> 0.0;
-            default -> {
-                try {
-                    yield Double.parseDouble(value);
-                } catch (NumberFormatException e) {
-                    yield null;
-                }
-            }
+            default -> parsePlainNumber(value);
         };
     }
 }

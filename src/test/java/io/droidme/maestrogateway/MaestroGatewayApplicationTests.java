@@ -3,6 +3,7 @@ package io.droidme.maestrogateway;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.droidme.maestrogateway.service.ChangeDetector;
+import java.util.Map;
 import org.apache.camel.CamelContext;
 import org.apache.camel.ProducerTemplate;
 import org.junit.jupiter.api.Test;
@@ -49,5 +50,15 @@ class MaestroGatewayApplicationTests {
         producerTemplate.sendBody("direct:maestroFrame", "AA|251220261636");
 
         assertThat(changeDetector.size()).isZero();
+    }
+
+    @Test
+    void extraParametersAndDirectFieldMapsFlowIntoTheChangeCache() {
+        changeDetector.clear();
+
+        producerTemplate.sendBody("direct:maestroFrame", "03|02|03|ff|012c|01");
+        producerTemplate.sendBody("direct:maestroFrame", Map.of("WifiSondeInterval1", 15));
+
+        assertThat(changeDetector.size()).isEqualTo(2);
     }
 }

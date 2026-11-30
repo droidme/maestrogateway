@@ -3,6 +3,7 @@ package io.droidme.maestrogateway.protocol;
 import io.droidme.maestrogateway.metrics.MaestroMetrics;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.OptionalInt;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,8 @@ import org.springframework.stereotype.Component;
 public class InfoFrameParser {
 
     private static final Logger log = LoggerFactory.getLogger(InfoFrameParser.class);
+    private static final int ROOM_INPUT_FRAME_INDEX = 3;
+    private static final InfoField ROOM_INPUT_FIELD = new InfoField(ROOM_INPUT_FRAME_INDEX, "Room_Input", ValueType.INT);
 
     private final InformationRegistry registry;
     private final StoveStateRegistry stoveStates;
@@ -31,14 +34,22 @@ public class InfoFrameParser {
     }
 
     public Map<String, Object> parse(String frame) {
-        Map<String, Object> result = new LinkedHashMap<>();
         if (frame == null || frame.isBlank()) {
-            return result;
+            return Map.of();
         }
         String[] parts = frame.split("\\|", -1);
-        if (!MaestroMessageType.INFO.code().equals(parts[0].trim())) {
-            return result;
+        String type = parts[0].trim();
+        if (MaestroMessageType.INFO.code().equals(type)) {
+            return parseInfo(parts);
         }
+        if (MaestroMessageType.EXTRA_PARAMETERS.code().equals(type)) {
+            return parseExtraParameters(parts);
+        }
+        return Map.of();
+    }
+
+    private Map<String, Object> parseInfo(String[] parts) {
+        Map<String, Object> result = new LinkedHashMap<>();
         for (int index = 1; index < parts.length; index++) {
             String token = parts[index].trim();
             if (token.isEmpty()) {
@@ -56,6 +67,46 @@ public class InfoFrameParser {
             }
         }
         return result;
+    }
+
+    /** Extracts {@code Room_Input} (cell 356) from a {@code 03|...} extra-parameters frame. */
+    public static OptionalInt parseRoomInput(String frame) {
+        if (frame == null || frame.isBlank()) {
+            return OptionalInt.empty();
+        }
+        String[] parts = frame.split("\\|", -1);
+        if (!MaestroMessageType.EXTRA_PARAMETERS.code().equals(parts[0].trim())) {
+            return OptionalInt.empty();
+        }
+        String token = extractRoomInputToken(parts);
+        if (token == null) {
+            return OptionalInt.empty();
+        }
+        try {
+            return OptionalInt.of(Integer.parseInt(token, 16) & 0xFF);
+        } catch (NumberFormatException e) {
+            return OptionalInt.empty();
+        }
+    }
+
+    private Map<String, Object> parseExtraParameters(String[] parts) {
+        String token = extractRoomInputToken(parts);
+        if (token == null) {
+            return Map.of();
+        }
+        Integer raw = parseHex(token, ROOM_INPUT_FIELD);
+        if (raw == null) {
+            return Map.of();
+        }
+        return Map.of(ROOM_INPUT_FIELD.name(), raw & 0xFF);
+    }
+
+    private static String extractRoomInputToken(String[] parts) {
+        if (parts.length <= ROOM_INPUT_FRAME_INDEX) {
+            return null;
+        }
+        String token = parts[ROOM_INPUT_FRAME_INDEX].trim();
+        return token.isEmpty() ? null : token;
     }
 
     private Integer parseHex(String token, InfoField field) {
