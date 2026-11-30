@@ -204,7 +204,7 @@ topic. `Maestro/state = ON` is published every poll while connected as a heartbe
 The full field list matches the Python gateway (61 information fields). Only changed values are
 published. Unknown/new firmware fields are published as `Unknown<n>`. Note that
 `WifiSondeTemperature1`…`3` remain raw half-degree integers for Python gateway compatibility (e.g.
-`43` = `21.5 °C`, `255` = absent). In addition, `Room_Input` (`0` = thermostat, `1` = stove probe,
+`43` = `21.5 °C`, `254` = disconnected/timeout, `255` = absent). In addition, `Room_Input` (`0` = thermostat, `1` = stove probe,
 `255` = WiFi probe) is read from `C|RecuperoParametriExtra|11`, and `WifiSondeInterval1`…`3`
 report the expected interval in minutes returned by the stove after a virtual probe update.
 
@@ -289,7 +289,7 @@ template:
         device_class: temperature
         availability: >
           {{ is_number(states('sensor.mcz_stove_wifisondetemperature1'))
-             and (states('sensor.mcz_stove_wifisondetemperature1') | int) != 255 }}
+             and 0 <= (states('sensor.mcz_stove_wifisondetemperature1') | int(-1)) < 254 }}
         state: "{{ (states('sensor.mcz_stove_wifisondetemperature1') | float) / 2 }}"
 ```
 
