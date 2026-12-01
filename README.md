@@ -1,5 +1,12 @@
 # MaestroGateway (Java)
 
+[![Java 21](https://img.shields.io/badge/Java-21%20LTS-ED8B00?logo=openjdk&logoColor=white)](https://adoptium.net/)
+[![Spring Boot 4.1](https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Apache Camel 4.23](https://img.shields.io/badge/Apache%20Camel-4.23-F69923?logo=apache&logoColor=white)](https://camel.apache.org/)
+[![MQTT 5](https://img.shields.io/badge/MQTT-5.0-660066?logo=eclipse-mosquitto&logoColor=white)](https://mqtt.org/)
+[![Docker Hub](https://img.shields.io/badge/Docker-droidme%2Fmaestrogateway-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/droidme/maestrogateway)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+
 A Spring Boot + Apache Camel gateway for **MCZ pellet stoves with Maestro technology**.
 
 It speaks the stove's local WebSocket protocol and exposes the stove to Home Assistant,
@@ -7,29 +14,54 @@ openHAB or any other MQTT-capable home automation system. It is a Java port of t
 [Chibald/maestrogateway](https://github.com/Chibald/maestrogateway) project, with a JSON-only MQTT
 interface plus Home Assistant discovery, health endpoints and metrics.
 
-> **Warning** — the protocol is reverse engineered. Use at your own risk. See the original
-> disclaimer: this software comes with no warranty, and controlling a combustion appliance is
-> inherently risky.
+[What it does](#what-it-does) · [Quick start](#quick-start) · [Configuration](#configuration) · [MQTT interface](#mqtt-interface) · [Home Assistant](#home-assistant-discovery) · [Health & metrics](#health-and-metrics) · [Troubleshooting](#troubleshooting)
+
+> [!WARNING]
+> The protocol is reverse engineered. Use at your own risk. See the original disclaimer: this
+> software comes with no warranty, and controlling a combustion appliance is inherently risky.
 
 ---
 
 ## What it does
 
-```
-┌──────────────┐    WebSocket (ws://192.168.120.1:81)    ┌──────────────────────────┐
-│  MCZ stove   │ ◄─────────────────────────────────────► │ MaestroGateway (Java)    │
-│ (Maestro)    │   C|RecuperoInfo, C|WriteParametri|…    │                          │
-└──────────────┘                                         │  JDK WebSocket client    │
-                                                         │        │                 │
-                                                         │        ▼                 │
-                                                         │  Camel routes            │
-                                                         │  parse → de-duplicate    │
-                                                         │        │                 │
-┌──────────────┐               MQTT 5                     │        ▼                 │
-│ MQTT broker  │ ◄─────────────────────────────────────► │  Paho MQTT 5 producer    │
-│ (Mosquitto,  │   Maestro (JSON), Maestro/Command       │                          │
-│  HA add-on)  │                                         │  /actuator/health        │
-└──────────────┘                                         └──────────────────────────┘
+```mermaid
+flowchart LR
+    Stove(["MCZ Maestro Stove"])
+
+    subgraph GW["MaestroGateway (Spring Boot + Apache Camel)"]
+        direction TB
+        WS["MaestroWebSocketClient (JDK HttpClient + Watchdog)"]
+
+        subgraph IN["Inbound: stove-frame"]
+            direction LR
+            Parse["FrameProcessor"] --> Diff["ChangeFilterProcessor"] --> PubProc["InfoPublishProcessor"]
+        end
+
+        subgraph OUT["Outbound: mqtt-command"]
+            direction LR
+            Ingest["CommandIngestProcessor"] --> Queue[("CommandQueue")] --> Encode["CommandEncoder"]
+        end
+
+        Poll["stove-poll (15 s timer)"]
+        HA["HomeAssistantDiscovery"]
+        Pub["MqttPublisher (Paho MQTT 5)"]
+        Act["Actuator (/actuator/health & /metrics)"]
+
+        WS -->|"info & extra frames"| Parse
+        PubProc --> Pub
+        Poll -->|"GetInfo"| Queue
+        Poll -->|"heartbeat"| Pub
+        HA -->|"retained configs"| Pub
+        Encode -->|"stove commands"| WS
+    end
+
+    Broker[("MQTT 5 Broker")]
+    Clients(["Home Assistant / openHAB"])
+
+    Stove <-->|"WebSocket :81"| WS
+    Pub -->|"Maestro, Maestro/state, homeassistant/..."| Broker
+    Broker -->|"Maestro/Command"| Ingest
+    Broker <-->|"MQTT 5"| Clients
 ```
 
 * Connects to the stove's access point (`192.168.120.1:81` by default).
@@ -39,7 +71,7 @@ interface plus Home Assistant discovery, health endpoints and metrics.
   `C|WriteParametri|…` / `C|Diagnostica|…` / `C|SalvaDataOra|…`.
 * Reconnects automatically, with an optional `disconnected` status after a configurable number of
   failed attempts.
-* Optionally publishes **Home Assistant MQTT discovery** (sensors, switches, numbers, buttons).
+* Optionally publishes **Home Assistant MQTT discovery** (sensors, switches, numbers, selects, buttons).
 * Exposes Spring Boot Actuator **health** and **Micrometer metrics**.
 
 ---
@@ -74,7 +106,7 @@ Or build a jar:
 
 ```bash
 mvn clean package
-java -jar target/maestrogateway-1.0.0.jar \
+java -jar target/maestrogateway-1.1.2.jar \
   --maestro.mqtt.broker-url=tcp://192.168.1.10:1883
 ```
 
@@ -83,21 +115,47 @@ Configuration can also be supplied entirely through environment variables:
 ```bash
 MAESTRO_MQTT_BROKER_URL=tcp://192.168.1.10:1883 \
 MAESTRO_STOVE_HOST=192.168.120.1 \
-java -jar target/maestrogateway-1.0.0.jar
+java -jar target/maestrogateway-1.1.2.jar
 ```
 
 ### Docker & Raspberry Pi
 
 Prebuilt multi-arch images (`linux/amd64` and `linux/arm64` for Raspberry Pi) are available on Docker Hub:
-[`droidme/maestrogateway:latest`](https://hub.docker.com/r/droidme/maestrogateway) (or pinned release `droidme/maestrogateway:1.0.0`).
+[`droidme/maestrogateway:latest`](https://hub.docker.com/r/droidme/maestrogateway) (or pinned release `droidme/maestrogateway:1.1.2`).
 
 #### Network Requirements (Raspberry Pi / Linux)
 
-The MCZ stove typically acts as its own Wi-Fi access point (`192.168.120.1:81`):
+The MCZ stove typically acts as its own Wi-Fi access point (`192.168.120.1:81`), so the gateway host bridges two networks:
+
+```mermaid
+flowchart LR
+    subgraph StoveNet["Stove Wi-Fi AP (192.168.120.0/24)"]
+        Stove["MCZ Stove (192.168.120.1:81)"]
+    end
+
+    subgraph Pi["Raspberry Pi / Linux Host (Docker network_mode: host)"]
+        WLAN["wlan0 (Wi-Fi)"]
+        App["MaestroGateway (:8080 Actuator)"]
+        ETH["eth0 (Ethernet)"]
+        WLAN <--> App <--> ETH
+    end
+
+    subgraph LAN["Home LAN (e.g. 192.168.1.0/24)"]
+        Broker["MQTT 5 Broker (:1883)"]
+        HA["Home Assistant / openHAB"]
+        Broker <--> HA
+    end
+
+    Stove <-->|"WebSocket"| WLAN
+    ETH <-->|"MQTT 5"| Broker
+```
+
 * Connect the Pi's Wi-Fi (`wlan0`) to the stove's access point.
 * Connect the Pi's Ethernet (`eth0`) to your local network (where your MQTT broker or Home Assistant runs).
 * `network_mode: host` (or `--net=host`) is **required** on Linux so the container directly uses the host interfaces to reach `192.168.120.1`.
-*(Note: on macOS/Windows, Docker host networking has limitations; use a Linux VM or run the standalone jar).*
+
+> [!NOTE]
+> On macOS and Windows, Docker host networking has limitations — use a Linux VM or run the standalone jar directly.
 
 #### Option A: Docker Compose (Recommended)
 
@@ -127,7 +185,7 @@ docker run -d \
   -e MAESTRO_STOVE_HOST="192.168.120.1" \
   -e MAESTRO_HOME_ASSISTANT_ENABLED="true" \
   -e TZ="Europe/Berlin" \
-  droidme/maestrogateway:1.0.0
+  droidme/maestrogateway:1.1.2
 ```
 
 #### Option C: Build image locally with Jib
@@ -190,6 +248,32 @@ All properties live under `maestro.*` and can be overridden with environment var
 
 ## MQTT interface
 
+```mermaid
+sequenceDiagram
+    autonumber
+    participant HA as Home Assistant / Client
+    participant MQTT as MQTT 5 Broker
+    participant GW as MaestroGateway
+    participant Stove as MCZ Stove
+
+    rect rgba(128, 128, 128, 0.08)
+        Note over MQTT,Stove: Periodic poll (every 15 s)
+        GW->>Stove: C|RecuperoInfo
+        Stove-->>GW: 01|0B|...|2F (pipe-separated hex frame)
+        GW->>GW: Parse fields & diff against ChangeDetector
+        GW->>MQTT: Publish changed JSON fields to Maestro
+        GW->>MQTT: Publish ON heartbeat to Maestro/state
+    end
+
+    rect rgba(128, 128, 128, 0.08)
+        Note over HA,Stove: Command execution
+        HA->>MQTT: Publish {"Command":"Temperature_Setpoint","Value":20.5} to Maestro/Command
+        MQTT->>GW: Deliver on mqtt-command route
+        GW->>GW: Deduplicate in CommandQueue & encode on send
+        GW->>Stove: C|WriteParametri|42|41
+    end
+```
+
 ### Published state
 
 All changed values are published as one JSON object on `Maestro`:
@@ -242,16 +326,39 @@ and `Reset_Active` expect `255`.
 Assistant sensor) to the stove instead of the physical MCZ WiFi probe (`C|RecuperaTemperaturaWiFi|51…53|<T*2>|1.3.1|00|80`,
 rounded to half degrees, accepted range `0`–`100 °C`).
 
+```mermaid
+sequenceDiagram
+    participant HA as Home Assistant
+    participant GW as MaestroGateway
+    participant Stove as MCZ Stove
+
+    Note over GW,Stove: On connect (and after Room_Input write)
+    GW->>Stove: C|RecuperoParametriExtra|11
+    Stove-->>GW: 03|... (Room_Input = 255 = WiFi probe)
+
+    Note over HA,Stove: Periodic room temperature update (every 10 min)
+    HA->>GW: Maestro/Command {"Command":"WifiSonde_Temperature1","Value":21.5}
+    alt Room_Input is 255 (or unknown)
+        GW->>Stove: C|RecuperaTemperaturaWiFi|51|43|1.3.1|00|80
+        Stove-->>GW: 0f (expected interval: 15 min)
+        GW-->>HA: Maestro {"WifiSondeInterval1":15}
+    else Room_Input is 0 (thermostat) or 1 (stove probe)
+        GW->>GW: Skip with warning (protects internal probe)
+    end
+```
+
 * **Room input guard:** Enable the WiFi probe as the room temperature source on the stove first
   (in the MCZ app, via the Home Assistant `Room input` config select, or `{"Command":"Room_Input","Value":255}`),
-  so `Room_Input` reports `255`. Because `Room_Input` writes to the stove's permanent memory
-  (`C|WriteBancaDati|356|1|ff`), only change it manually—never from a periodic automation. If
-  `Room_Input` is known and not `255`, the gateway skips `WifiSonde_Temperature*` with a warning
-  to avoid overwriting the stove's own internal probe reading.
+  so `Room_Input` reports `255`. If `Room_Input` is known and not `255`, the gateway skips
+  `WifiSonde_Temperature*` with a warning to avoid overwriting the stove's own internal probe reading.
 * **Keep updates periodic:** The stove replies with the expected interval in minutes (usually `15`,
   published as `WifiSondeInterval1`). If updates stop arriving, the stove falls back to manual mode
   and marks the probe disconnected.
 * **Do not send unavailable values:** Only publish when your source sensor provides a valid number.
+
+> [!IMPORTANT]
+> `Room_Input` writes to the stove's permanent memory (`C|WriteBancaDati|356|1|ff`). Only change it
+> manually — never from a periodic automation.
 
 Example Home Assistant automation (sending every 10 minutes):
 
@@ -300,18 +407,39 @@ template:
 With `maestro.home-assistant.enabled=true` the gateway publishes retained discovery documents to
 `homeassistant/<component>/mcz_stove_<object>/config` for:
 
+```mermaid
+flowchart LR
+    GW["HomeAssistantDiscovery (hourly refresh)"]
+    Disc["homeassistant/{component}/mcz_stove_{object}/config (retained)"]
+
+    subgraph HA["Home Assistant Device: MCZ Stove"]
+        Sensors["Sensors & Binary Sensors"]
+        Controls["Switches, Numbers, Selects & Buttons"]
+    end
+
+    State["Maestro (JSON state)"]
+    Cmd["Maestro/Command (JSON commands)"]
+
+    GW -->|"publishes"| Disc
+    Disc -.->|"auto-discovers"| HA
+    State -->|"value_template"| Sensors
+    State -->|"value_template"| Controls
+    Controls -->|"command_template"| Cmd
+```
+
 * every information field as a `sensor` (or `binary_sensor` for on/off fields), with units and
   device classes where known;
-* diagnostic sensor `wifi_sonde_interval_1` (`min`) and config select `room_input` (`Thermostat` /
-  `Stove probe` / `WiFi probe`);
+* diagnostic sensor `wifi_sonde_interval_1` (`min`);
+* selects: `profile` (`Manual` / `Dynamic` / `Overnight` / `Comfort` / `Power`) and config select
+  `room_input` (`Thermostat` / `Stove probe` / `WiFi probe`);
 * switches: power, eco mode, silent mode, active mode, chronostat, sleep, sound effects,
   diagnostics;
-* numbers: target temperature (5–40 °C, 0.5 steps), boiler setpoint (30–80 °C), power level (1–5),
-  fan speed (0–6);
-* buttons: reset alarm, sync clock.
+* numbers: target temperature (17–25 °C, 1 °C steps), boiler setpoint (30–80 °C, 0.5 °C steps),
+  power level (1–5), fan speed (0–6);
+* buttons: refresh, reset alarm, sync clock.
 
-Entities read state from the JSON document on `Maestro`; switches, numbers and buttons publish JSON
-commands to `Maestro/Command`.
+Entities read state from the JSON document on `Maestro`; switches, numbers, selects and buttons
+publish JSON commands to `Maestro/Command`.
 
 All entities share one device (`identifiers: ["mcz_stove"]`). Discovery is retried until the broker
 accepts it, then refreshed hourly (`maestro.home-assistant.refresh-interval-ms`) so a broker restart
@@ -381,7 +509,7 @@ Home Assistant discovery documents, and the Camel frame route.
 To run the application without a stove or broker:
 
 ```bash
-java -jar target/maestrogateway-1.0.0.jar \
+java -jar target/maestrogateway-1.1.2.jar \
   --maestro.stove.auto-connect=false \
   --maestro.mqtt.enabled=false \
   --maestro.home-assistant.enabled=false

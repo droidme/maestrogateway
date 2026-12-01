@@ -29,8 +29,6 @@ public class MaestroRoutes extends RouteBuilder {
     public static final String FRAME_ENDPOINT = "direct:maestroFrame";
     public static final String MQTT_COMMAND_ROUTE_ID = "mqtt-command";
 
-    private static final int EXTRA_POLL_EVERY_N_TICKS = 40;
-
     private final MaestroProperties properties;
     private final MqttTopics topics;
     private final FrameProcessor frameProcessor;
@@ -89,7 +87,7 @@ public class MaestroRoutes extends RouteBuilder {
                 .process(exchange -> {
                     boolean cacheEmpty = changeDetector.size() == 0;
                     commandQueue.put(new PendingCommand(commandRegistry.getInfo(), "0"));
-                    if (cacheEmpty || pollTicks.incrementAndGet() % EXTRA_POLL_EVERY_N_TICKS == 0) {
+                    if (cacheEmpty) {
                         commandQueue.put(new PendingCommand(commandRegistry.getExtraParameters(), "0"));
                     }
                 })
